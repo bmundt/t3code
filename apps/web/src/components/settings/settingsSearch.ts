@@ -43,6 +43,7 @@ export type SettingsPath =
   | "/settings/secrets"
   | "/settings/maintenance"
   | "/settings/labs"
+  | "/settings/custom-frontend"
   | "/settings/about"
   | "/settings/archived";
 
@@ -126,6 +127,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
+  "/settings/custom-frontend": msg("Custom frontend"),
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
   "/settings/archived": msg({
@@ -183,7 +185,13 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
     heading: msg("More"),
     headingHidden: true,
-    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
+    paths: [
+      "/settings/maintenance",
+      "/settings/labs",
+      "/settings/custom-frontend",
+      "/settings/about",
+      "/settings/archived",
+    ],
   },
 ];
 
@@ -706,6 +714,16 @@ const SETTINGS_ROWS = [
     scope: "environment-defaults",
     deleteOldToolCallsOnly: true,
     searchTerms: [msg("beta database size disk storage cleanup retention tool output reasoning")],
+  },
+  {
+    id: "selection-menu-order",
+    title: msg("Selection menu button order"),
+    to: "/settings/custom-frontend",
+    searchTerms: [
+      msg(
+        "custom frontend copy cite ask in side chat context menu selection toolbar order buttons",
+      ),
+    ],
   },
   {
     id: "voice-transcription-destination",
@@ -2043,6 +2061,10 @@ const SETTINGS_SUBSECTIONS = {
       "delete-old-tool-calls",
     ],
   },
+  "custom-frontend": {
+    title: msg("Custom frontend"),
+    rows: ["selection-menu-order"],
+  },
   about: {
     title: msg("App"),
     rows: ["app-version", "update-track", "cli-command", "mobile-app", "welcome-page"],
@@ -2093,6 +2115,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/tools": null,
   "/settings/maintenance": null,
   "/settings/labs": null,
+  "/settings/custom-frontend": null,
   "/settings/about": null,
   "/settings/archived": "project-defaults",
 };

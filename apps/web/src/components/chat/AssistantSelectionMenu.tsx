@@ -1,6 +1,11 @@
+import {
+  DEFAULT_ASSISTANT_SELECTION_ACTION_ORDER,
+  type AssistantSelectionActionId,
+} from "@t3tools/client-runtime/state/assistant-selection-actions";
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
+import { CheckIcon, CopyIcon, MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
 import { Button } from "../ui/button";
+import { cn } from "~/lib/utils";
 import { use, type ComponentPropsWithRef, type MouseEventHandler, type Ref } from "react";
 import { HiddenThreadContext } from "./backgroundThread";
 
@@ -11,6 +16,10 @@ export function AssistantSelectionMenu({
   onKeyUp,
   citeButtonRef,
   tooLong,
+  actionOrder = DEFAULT_ASSISTANT_SELECTION_ACTION_ORDER,
+  onCopy,
+  copied = false,
+  exiting = false,
   onCite,
   onAskInSideChat,
   onRead,
@@ -18,6 +27,10 @@ export function AssistantSelectionMenu({
 }: Pick<ComponentPropsWithRef<"div">, "ref" | "className" | "onBlur" | "onKeyUp"> & {
   citeButtonRef?: Ref<HTMLButtonElement>;
   tooLong: boolean;
+  actionOrder?: readonly AssistantSelectionActionId[];
+  onCopy?: (() => void) | undefined;
+  copied?: boolean;
+  exiting?: boolean;
   onCite: MouseEventHandler<HTMLButtonElement> | undefined;
   onAskInSideChat: (() => void) | undefined;
   onRead?: (() => void) | undefined;
@@ -25,6 +38,66 @@ export function AssistantSelectionMenu({
 }) {
   const hiddenThread = use(HiddenThreadContext);
   const gt = useGT();
+
+  const renderAction = (actionId: AssistantSelectionActionId) => {
+    switch (actionId) {
+      case "cite":
+        return onCite ? (
+          <Button
+            key="cite"
+            ref={citeButtonRef}
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={tooLong || copied}
+            data-assistant-cite-action={hiddenThread ? undefined : tooLong ? "disabled" : "enabled"}
+            aria-label={
+              tooLong ? gt`Selection is too long to cite` : gt`Cite selection in composer`
+            }
+            onClick={onCite}
+          >
+            <QuoteIcon aria-hidden="true" />
+            {tooLong
+              ? gt`Shorten selection`
+              : gt({ context: "verb, button that quotes the selected text" })`Cite`}
+          </Button>
+        ) : null;
+      case "askInSideChat":
+        return onAskInSideChat ? (
+          <Button
+            key="askInSideChat"
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={tooLong || copied}
+            onClick={onAskInSideChat}
+          >
+            <MessagesSquareIcon aria-hidden="true" />
+            {gt`Ask in side chat`}
+          </Button>
+        ) : null;
+      case "copy":
+        return onCopy ? (
+          <Button
+            key="copy"
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-assistant-copy-action={copied ? "copied" : "enabled"}
+            aria-label={copied ? gt`Copied` : gt`Copy selected text`}
+            onClick={onCopy}
+          >
+            {copied ? (
+              <CheckIcon aria-hidden="true" className="text-primary" />
+            ) : (
+              <CopyIcon aria-hidden="true" />
+            )}
+            <span aria-live="polite">{copied ? gt`Copied` : gt`Copy`}</span>
+          </Button>
+        ) : null;
+    }
+  };
+
   return (
     <div
       ref={ref}
@@ -32,9 +105,15 @@ export function AssistantSelectionMenu({
       onKeyUp={onKeyUp}
       role="toolbar"
       data-assistant-selection-menu=""
+      data-assistant-selection-copied={copied ? "" : undefined}
       tabIndex={-1}
       aria-label={gt`Selection actions`}
-      className={`${className} z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg`}
+      className={cn(
+        className,
+        "z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg transition-opacity duration-300",
+        copied && "pointer-events-none",
+        exiting ? "opacity-0" : "opacity-100",
+      )}
       onPointerDown={(event) => event.preventDefault()}
       onKeyDown={(event) => {
         event.stopPropagation();
@@ -44,37 +123,9 @@ export function AssistantSelectionMenu({
         }
       }}
     >
-      {onCite ? (
-        <Button
-          ref={citeButtonRef}
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={tooLong}
-          data-assistant-cite-action={hiddenThread ? undefined : tooLong ? "disabled" : "enabled"}
-          aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection in composer`}
-          onClick={onCite}
-        >
-          <QuoteIcon aria-hidden="true" />
-          {tooLong
-            ? gt`Shorten selection`
-            : gt({ context: "verb, button that quotes the selected text" })`Cite`}
-        </Button>
-      ) : null}
-      {onAskInSideChat ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={tooLong}
-          onClick={onAskInSideChat}
-        >
-          <MessagesSquareIcon aria-hidden="true" />
-          {gt`Ask in side chat`}
-        </Button>
-      ) : null}
+      {actionOrder.map(renderAction)}
       {onRead ? (
-        <Button type="button" size="sm" variant="ghost" onClick={onRead}>
+        <Button type="button" size="sm" variant="ghost" disabled={copied} onClick={onRead}>
           <Volume2Icon aria-hidden="true" />
           {gt`Read from here`}
         </Button>

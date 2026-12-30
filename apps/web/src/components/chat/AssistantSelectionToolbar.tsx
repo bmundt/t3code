@@ -5,6 +5,7 @@ import {
 } from "@t3tools/contracts/assistantCitations";
 import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import {
   type MouseEvent,
   use,
@@ -15,6 +16,8 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useAssistantSelectionActionOrder } from "~/hooks/useAssistantSelectionActionOrder";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import {
   captureAssistantTextSelection,
@@ -35,6 +38,16 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { AssistantSelectionMenu } from "./AssistantSelectionMenu";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
+
+const COPY_FEEDBACK_HOLD_MS = 400;
+const COPY_FEEDBACK_FADE_MS = 300;
+
+function clearTimeoutRef(view: Window, timerRef: { current: number | null }) {
+  if (timerRef.current !== null) {
+    view.clearTimeout(timerRef.current);
+    timerRef.current = null;
+  }
+}
 
 export function AssistantSelectionToolbar({
   viewport,
@@ -66,14 +79,24 @@ export function AssistantSelectionToolbar({
     >;
     sourceAnchor: AssistantCitationSourceAnchor & { range: Range };
   } | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<"idle" | "copied" | "exiting">("idle");
+  const [actionOrder] = useAssistantSelectionActionOrder();
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
+  const fadeTimerRef = useRef<number | null>(null);
+  const dismissTimerRef = useRef<number | null>(null);
   const backgroundThread = use(BackgroundThreadContext);
   const hiddenThread = use(HiddenThreadContext);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
+
+  const clearCopyTimers = () => {
+    clearTimeoutRef(view, fadeTimerRef);
+    clearTimeoutRef(view, dismissTimerRef);
+  };
+
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     const toolbar = toolbarRef.current;
     if (!toolbar || event.isComposing || event.defaultPrevented) return;
@@ -115,7 +138,7 @@ export function AssistantSelectionToolbar({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint; its size follows the actions shown
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
-    if (!toolbar || !selection) return;
+    if (!toolbar || !selection || copyFeedback !== "idle") return;
     const viewport = { width: view.innerWidth, height: view.innerHeight };
     // Set before measuring: a narrow timeline wraps the actions, which changes the height, and
     // an earlier position near the right edge would wrap them sooner.
@@ -139,7 +162,12 @@ export function AssistantSelectionToolbar({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to document selectionchange and keydown to track text selections in the viewport
   useEffect(() => {
     if (!viewport) return;
-    const clear = () => setSelection(null);
+    const clear = () => {
+      clearTimeoutRef(view, fadeTimerRef);
+      clearTimeoutRef(view, dismissTimerRef);
+      setCopyFeedback("idle");
+      setSelection(null);
+    };
     const update = (release: SelectionPoint | null) => {
       const nativeSelection = view.getSelection();
       const captured = captureAssistantTextSelection(viewport, nativeSelection);
@@ -181,6 +209,9 @@ export function AssistantSelectionToolbar({
         clear();
         return;
       }
+      clearTimeoutRef(view, fadeTimerRef);
+      clearTimeoutRef(view, dismissTimerRef);
+      setCopyFeedback("idle");
       setSelection({
         sourceAnchor: { source: captured.source, range: captured.range, viewport },
         citation: {
@@ -211,6 +242,8 @@ export function AssistantSelectionToolbar({
     if (!hiddenThread) view.document.addEventListener("keydown", handleKeyDown, true);
     view.document.addEventListener("selectionchange", actions.selectionChanged);
     return () => {
+      clearTimeoutRef(view, fadeTimerRef);
+      clearTimeoutRef(view, dismissTimerRef);
       view.document.removeEventListener("keydown", handleKeyDown, true);
       view.document.removeEventListener("selectionchange", actions.selectionChanged);
       actions.dispose();
@@ -221,8 +254,34 @@ export function AssistantSelectionToolbar({
   if (!selection) return null;
   const tooLong = selection.citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const dismiss = () => {
+    clearCopyTimers();
+    setCopyFeedback("idle");
     actionsRef.current?.cancel();
     setSelection(null);
+  };
+  const copy = () => {
+    if (copyFeedback !== "idle") return;
+    const nativeSelection = view.getSelection();
+    const payload =
+      nativeSelection && !nativeSelection.isCollapsed
+        ? chatMarkdownClipboardPayload(nativeSelection)
+        : null;
+    const text = payload?.text ?? selection.citation.text;
+    const extraFlavors = payload?.html ? { "text/html": payload.html } : undefined;
+    actionsRef.current?.cancel();
+    view.getSelection()?.removeAllRanges();
+    clearCopyTimers();
+    setCopyFeedback("copied");
+    void writeTextToClipboard(text, undefined, extraFlavors).catch(() => undefined);
+    fadeTimerRef.current = view.setTimeout(() => {
+      fadeTimerRef.current = null;
+      setCopyFeedback("exiting");
+    }, COPY_FEEDBACK_HOLD_MS);
+    dismissTimerRef.current = view.setTimeout(() => {
+      dismissTimerRef.current = null;
+      setCopyFeedback("idle");
+      setSelection(null);
+    }, COPY_FEEDBACK_HOLD_MS + COPY_FEEDBACK_FADE_MS);
   };
   const cite = (event: MouseEvent<HTMLButtonElement>) => {
     if (tooLong || !onCite?.(selection.citation, withCiteClick(selection.sourceAnchor, event)))
@@ -244,12 +303,15 @@ export function AssistantSelectionToolbar({
     view.getSelection()?.removeAllRanges();
     dismiss();
   };
-  if (!onCite && !onAskInSideChat && !readable) return null;
   return createPortal(
     <AssistantSelectionMenu
       ref={toolbarRef}
       citeButtonRef={citeButtonRef}
       tooLong={tooLong}
+      actionOrder={actionOrder}
+      onCopy={copy}
+      copied={copyFeedback !== "idle"}
+      exiting={copyFeedback === "exiting"}
       onCite={onCite && cite}
       onAskInSideChat={onAskInSideChat && askInSideChat}
       onRead={readable ? read : undefined}
