@@ -1,11 +1,13 @@
+import { extractShellCodeBlockCommands } from "@t3tools/client-runtime/state/shell-command";
 import { INLINE_CODE_POSITION_PATTERN } from "@t3tools/shared/markdownLinks";
 import { useGT } from "gt-react";
-import { PlayIcon, WrapTextIcon, CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, PlayIcon, TerminalIcon, WrapTextIcon } from "lucide-react";
 import { toHtml } from "hast-util-to-html";
 import React, { use, useEffect, useState, type ReactNode } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useClientSettings } from "../../hooks/useSettings";
+import { useShellModeRequireTypedBang } from "../../hooks/useShellModePreference";
 import type { DiffThemeName } from "../../lib/diffRendering";
 import {
   createIncrementalHighlightedDocument,
@@ -19,6 +21,7 @@ import {
   syntheticFileNameForLanguageId,
 } from "../../pierre-icons";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { HighlightedCodeLines } from "./HighlightedCodeLines";
 import {
@@ -140,6 +143,7 @@ export function MarkdownCodeBlock({
   fenceTitle,
   theme,
   onRunShellCommand,
+  onInsertShellCommandInComposer,
   isStreaming,
   viewToggle,
   canWrap = true,
@@ -151,6 +155,7 @@ export function MarkdownCodeBlock({
   fenceTitle: string | null;
   theme: "light" | "dark";
   onRunShellCommand?: ((command: string) => void) | undefined;
+  onInsertShellCommandInComposer?: ((command: string) => void) | undefined;
   isStreaming: boolean;
   viewToggle?: ReactNode;
   canWrap?: boolean;
@@ -171,21 +176,37 @@ export function MarkdownCodeBlock({
       ),
   });
   const defaultWrapped = useClientSettings((settings) => settings.wordWrap);
+  const [requireTypedBangForShellMode] = useShellModeRequireTypedBang();
   const [wrapOverride, setWrapOverride] = useState<boolean | null>(null);
   const wrapped = wrapOverride ?? defaultWrapped;
   const wrapLabel = wrapped ? gt`Disable line wrap` : gt`Wrap lines`;
   const copyLabel = copied ? gt`Copied` : gt`Copy code`;
   const command = code.trim();
+  const isShellFence = /^(?:sh|bash|zsh|fish|shell|powershell|pwsh)$/i.test(language);
+  const hasUnsafeSingleLineControlChars = /[\p{Cc}\p{Cf}]/u.test(code.slice(0, -1));
+  const hasUnsafeMultilineControlChars = /[\p{Cc}\p{Cf}]/u.test(code.replace(/[\r\n\t]/g, ""));
   const canRun =
     onRunShellCommand !== undefined &&
     !isStreaming &&
-    /^(?:sh|bash|zsh|fish|shell|powershell|pwsh)$/i.test(language) &&
+    isShellFence &&
     code.endsWith("\n") &&
     command.length > 0 &&
     !command.endsWith("\\") &&
     // Control and invisible format characters (bidi overrides, zero-width) can
     // make the rendered command differ from what the terminal would receive.
-    !/[\p{Cc}\p{Cf}]/u.test(code.slice(0, -1));
+    !hasUnsafeSingleLineControlChars;
+  const runnableLines =
+    onInsertShellCommandInComposer !== undefined &&
+    !requireTypedBangForShellMode &&
+    !isStreaming &&
+    isShellFence &&
+    code.endsWith("\n") &&
+    !hasUnsafeMultilineControlChars
+      ? extractShellCodeBlockCommands(code)
+      : [];
+  const canInsertInComposer =
+    runnableLines.length > 0 && onInsertShellCommandInComposer !== undefined;
+  const insertShellLabel = gt`Paste !command into chat`;
 
   const handleCopy = () => copyToClipboard(code.endsWith("\n") ? code.slice(0, -1) : code);
 
@@ -268,6 +289,59 @@ export function MarkdownCodeBlock({
             >
               <PlayIcon className="size-3" />
             </SharedTooltipTrigger>
+          ) : null}
+          {canInsertInComposer ? (
+            runnableLines.length === 1 ? (
+              <SharedTooltipTrigger
+                label={insertShellLabel}
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost-muted"
+                    size="icon-xs"
+                    onClick={() => onInsertShellCommandInComposer(runnableLines[0]!)}
+                    aria-label={insertShellLabel}
+                  />
+                }
+              >
+                <TerminalIcon className="size-3" />
+              </SharedTooltipTrigger>
+            ) : (
+              <Menu>
+                <SharedTooltipTrigger
+                  label={insertShellLabel}
+                  render={
+                    <MenuTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost-muted"
+                          size="icon-xs"
+                          aria-label={insertShellLabel}
+                        />
+                      }
+                    />
+                  }
+                >
+                  <TerminalIcon className="size-3" />
+                </SharedTooltipTrigger>
+                <MenuPopup align="end" className="max-w-96">
+                  {runnableLines.map((line, index) => (
+                    <MenuItem
+                      // oxlint-disable-next-line react/no-array-index-key -- duplicate shell lines are valid and order is fixed for the closed fence
+                      key={`${index}:${line}`}
+                      onClick={() => onInsertShellCommandInComposer(line)}
+                    >
+                      <span className="truncate font-mono text-xs">{`!${line}`}</span>
+                    </MenuItem>
+                  ))}
+                  <MenuSeparator />
+                  <MenuItem onClick={() => onInsertShellCommandInComposer(command)}>
+                    {gt`All lines`}
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
+            )
           ) : null}
           {viewToggle}
           {copyButton}

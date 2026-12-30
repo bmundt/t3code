@@ -46,7 +46,10 @@ import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useThreadShellCommand } from "./chat/useThreadShellCommand";
 import { shellCommandBannerItem } from "./chat/ComposerShellCommandBanner";
-import { THREAD_SHELL_TERMINAL_ID } from "@t3tools/client-runtime/state/shell-command";
+import {
+  formatShellComposerInsertion,
+  THREAD_SHELL_TERMINAL_ID,
+} from "@t3tools/client-runtime/state/shell-command";
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
@@ -1726,6 +1729,7 @@ export default function ChatView(props: ChatViewProps) {
     onAdvanceActivePendingUserInput,
     onAdvanceActivePendingUserInputStable,
     onPreviousActivePendingUserInputQuestion: onPreviousActivePendingUserInputQuestionStable,
+    onStepActivePendingUserInputQuestion: onStepActivePendingUserInputQuestionStable,
   } = usePendingThreadRequests({
     environmentId,
     activeThreadId,
@@ -2317,6 +2321,12 @@ export default function ChatView(props: ChatViewProps) {
   const steerNextQueuedMessage = (repeat = false) =>
     routeKind !== "draft" && queuedRunsControlRef.current?.steerNext(repeat) === true;
   const steerNextQueuedMessageStable = useStableCallback(steerNextQueuedMessage);
+
+  const insertShellCommandInComposerStable = useStableCallback((command: string) => {
+    const formatted = formatShellComposerInsertion(command);
+    if (!formatted) return;
+    composerRef.current?.insertTextAtEnd(formatted);
+  });
 
   const {
     activatePanelTerminalStable,
@@ -4403,6 +4413,9 @@ export default function ChatView(props: ChatViewProps) {
                   {...(activeProject && !runsOutsideHostCheckout
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
                     : {})}
+                  {...(!embedded
+                    ? { onInsertShellCommandInComposer: insertShellCommandInComposerStable }
+                    : {})}
                   isWorking={isWorking}
                   runlessWorkActive={runlessWorkStartedAt !== null}
                   isCompacting={isCompacting}
@@ -4756,6 +4769,9 @@ export default function ChatView(props: ChatViewProps) {
                                 onDismissActivePendingUserInput={onDismissUserInputStable}
                                 onPreviousActivePendingUserInputQuestion={
                                   onPreviousActivePendingUserInputQuestionStable
+                                }
+                                onStepActivePendingUserInputQuestion={
+                                  onStepActivePendingUserInputQuestionStable
                                 }
                                 onChangeActivePendingUserInputCustomAnswer={
                                   onChangeActivePendingUserInputCustomAnswer

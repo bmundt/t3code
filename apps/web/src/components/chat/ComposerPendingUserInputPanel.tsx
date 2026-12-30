@@ -39,6 +39,9 @@ interface PendingUserInputPanelProps {
   questionIndex: number;
   /** False when the option could not be taken; the panel then neither selects nor advances. */
   onToggleOption: (questionId: string, optionValue: string) => boolean;
+  onFocusCustomAnswer?: () => void;
+  onStepQuestion?: ((delta: 1 | -1) => void) | undefined;
+  onSkipQuestion?: (questionId: string) => void;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
 }
@@ -53,6 +56,9 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   answers,
   questionIndex,
   onToggleOption,
+  onFocusCustomAnswer,
+  onStepQuestion,
+  onSkipQuestion,
   onAdvance,
   onDismiss,
 }: PendingUserInputPanelProps) {
@@ -72,6 +78,9 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       answers={answers}
       questionIndex={questionIndex}
       onToggleOption={onToggleOption}
+      onFocusCustomAnswer={onFocusCustomAnswer}
+      onStepQuestion={onStepQuestion}
+      onSkipQuestion={onSkipQuestion}
       onAdvance={onAdvance}
       onDismiss={onDismiss}
     />
@@ -88,6 +97,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   answers,
   questionIndex,
   onToggleOption,
+  onFocusCustomAnswer,
+  onStepQuestion,
+  onSkipQuestion,
   onAdvance,
   onDismiss,
 }: {
@@ -100,6 +112,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
   onToggleOption: (questionId: string, optionValue: string) => boolean;
+  onFocusCustomAnswer?: (() => void) | undefined;
+  onStepQuestion?: ((delta: 1 | -1) => void) | undefined;
+  onSkipQuestion?: ((questionId: string) => void) | undefined;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
 }) {
@@ -115,11 +130,18 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     questionId: string;
     optionValue: string;
   } | null>(null);
+  const [highlighted, setHighlighted] = useState<{
+    questionId: string;
+    index: number;
+  } | null>(null);
+  const [otherSelectedQuestionId, setOtherSelectedQuestionId] = useState<string | null>(null);
   const [collapsedQuestionId, setCollapsedQuestionId] = useState<string | null>(null);
   // Keep question identity stable for its shortcut listener.
   const progress = derivePendingUserInputProgress(prompt.questions, answers, questionIndex);
   const activeQuestion = progress.activeQuestion;
-  const customAnswerActive = progress.customAnswer.trim().length > 0;
+  const customAnswerActive =
+    progress.customAnswer.trim().length > 0 ||
+    (activeQuestion !== null && otherSelectedQuestionId === activeQuestion.id);
   // Read before later hooks to preserve the question's compiler cache.
   const draftSelectedOptions = activeQuestion?.options.map(
     (option) =>
@@ -162,6 +184,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   const handleOptionSelection = (questionId: string, optionValue: string) => {
     if (disabled || isResponding) return;
+    setOtherSelectedQuestionId(null);
     if (activeQuestion?.multiSelect) {
       onToggleOption(questionId, optionValue);
       return;
@@ -186,58 +209,191 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   };
 
   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
+  const selectOtherFromShortcut = useEffectEvent(() => {
+    if (disabled || isResponding || !activeQuestion) return;
+    setOtherSelectedQuestionId(activeQuestion.id);
+    onFocusCustomAnswer?.();
+  });
+  const handleSkip = () => {
+    if (disabled || isResponding || !activeQuestion) return;
+    if (prompt.dismissible && prompt.questions.length === 1) {
+      onDismiss(prompt.requestId);
+    } else if (activeQuestion.allowCustomAnswer !== false && onSkipQuestion) {
+      onSkipQuestion(activeQuestion.id);
+    } else if (prompt.dismissible) {
+      onDismiss(prompt.requestId);
+    }
+  };
+  const skipFromShortcut = useEffectEvent(handleSkip);
+  const stepQuestionFromShortcut = useEffectEvent((delta: 1 | -1) => {
+    if (disabled || isResponding) return;
+    onStepQuestion?.(delta);
+  });
   const backgroundThread = use(BackgroundThreadContext);
+  const showOtherOption =
+    activeQuestion !== null &&
+    activeQuestion.allowCustomAnswer !== false &&
+    onFocusCustomAnswer !== undefined &&
+    !activeQuestion.options.some((option) => {
+      const normalized = option.label.trim().toLowerCase();
+      return normalized === "other" || normalized === "type your own answer";
+    });
+  const totalSelectableOptions = activeQuestion
+    ? activeQuestion.options.length + (showOtherOption ? 1 : 0)
+    : 0;
+  const activeHighlightedIndex =
+    activeQuestion === null || totalSelectableOptions === 0
+      ? -1
+      : customAnswerActive && showOtherOption
+        ? activeQuestion.options.length
+        : highlighted?.questionId === activeQuestion.id
+          ? Math.max(0, Math.min(highlighted.index, totalSelectableOptions - 1))
+          : 0;
   const shortcutOptionCount =
     activeQuestion && !responseDisabled && !isCollapsed && !backgroundThread
-      ? Math.min(activeQuestion.options.length, 9)
+      ? Math.min(totalSelectableOptions, 9)
       : 0;
+  const canKeyboardNavigate =
+    activeQuestion !== null &&
+    !responseDisabled &&
+    !isCollapsed &&
+    !backgroundThread &&
+    totalSelectableOptions > 0;
+  const customAnswerEmpty = progress.customAnswer.length === 0;
+  const canSkip =
+    !responseDisabled &&
+    activeQuestion !== null &&
+    (prompt.dismissible ||
+      (activeQuestion.allowCustomAnswer !== false && onSkipQuestion !== undefined));
   const answerBoxFocused = useSyncExternalStore(
     (onChange) => subscribeToDocumentFocus(ownerDocument, onChange),
     () => isComposerEditorElement(ownerDocument.activeElement),
   );
   const shortcutBadgePrefix =
-    shortcutOptionCount > 0 && answerBoxFocused
+    shortcutOptionCount > 0 && answerBoxFocused && customAnswerActive
       ? isMacPlatform(navigator.platform)
         ? "⌥"
         : "Alt+"
       : "";
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a document keydown listener for digit shortcuts while a question is answerable
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a document keydown listener for digit shortcuts and OpenCode-style arrow/enter/esc navigation while a question is answerable
   useEffect(() => {
-    if (!activeQuestion || shortcutOptionCount === 0) return;
+    if (!activeQuestion || !canKeyboardNavigate) return;
     const handler = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || event.isComposing) return;
       const target = event.target;
       if (isInSideChatPane(target)) return;
-      // Focus starts in the answer box, where a bare digit types, so a modifier selects there.
+      if (
+        target instanceof HTMLElement &&
+        target.closest(
+          '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
+        )
+      ) {
+        return;
+      }
+      const inComposerEditor = isComposerEditorElement(target);
+      const canUseNavKeys =
+        (!inComposerEditor && !isEditableFocused(target)) ||
+        (inComposerEditor && customAnswerEmpty);
+
+      if (canUseNavKeys && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          event.stopPropagation();
+          const delta = event.key === "ArrowDown" ? 1 : -1;
+          setHighlighted((current) => {
+            const base =
+              current?.questionId === activeQuestion.id ? current.index : activeHighlightedIndex;
+            const next = (base + delta + totalSelectableOptions) % totalSelectableOptions;
+            return { questionId: activeQuestion.id, index: next };
+          });
+          return;
+        }
+        if (event.key === "Enter" && activeHighlightedIndex >= 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.repeat) return;
+          if (showOtherOption && activeHighlightedIndex === activeQuestion.options.length) {
+            selectOtherFromShortcut();
+            return;
+          }
+          const option = activeQuestion.options[activeHighlightedIndex];
+          if (option) {
+            selectOptionFromShortcut(activeQuestion.id, option.value ?? option.label);
+          }
+          return;
+        }
+        if (event.key === "Escape" && canSkip) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.repeat) return;
+          skipFromShortcut();
+          return;
+        }
+      }
+
+      if (
+        canUseNavKeys &&
+        event.key === "Tab" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        prompt.questions.length > 1 &&
+        onStepQuestion !== undefined
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        stepQuestionFromShortcut(event.shiftKey ? -1 : 1);
+        return;
+      }
+
+      if (shortcutOptionCount === 0) return;
+      // Before Other is selected (with an empty answer box), bare digits select options directly.
+      // Once typing in Other, require Alt/Option+digit so digits type into the answer.
       let digit: number;
-      if (isComposerEditorElement(target)) {
+      if (inComposerEditor && customAnswerActive) {
         digit = answerBoxShortcutDigit(event);
       } else {
         if (event.metaKey || event.ctrlKey || event.altKey) return;
-        if (isEditableFocused(target)) return;
-        if (
-          target instanceof HTMLElement &&
-          target.closest(
-            '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
-          )
-        ) {
-          return;
-        }
+        if (!inComposerEditor && isEditableFocused(target)) return;
         digit = Number.parseInt(event.key, 10);
       }
       if (Number.isNaN(digit) || digit < 1 || digit > 9) return;
       const optionIndex = digit - 1;
+      if (showOtherOption && optionIndex === activeQuestion.options.length) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        setHighlighted({ questionId: activeQuestion.id, index: optionIndex });
+        selectOtherFromShortcut();
+        return;
+      }
       if (optionIndex >= activeQuestion.options.length) return;
       const option = activeQuestion.options[optionIndex];
       if (!option) return;
       event.preventDefault();
+      event.stopPropagation();
       if (event.repeat) return;
+      setHighlighted({ questionId: activeQuestion.id, index: optionIndex });
       selectOptionFromShortcut(activeQuestion.id, option.value ?? option.label);
     };
-    ownerDocument.addEventListener("keydown", handler);
-    return () => ownerDocument.removeEventListener("keydown", handler);
-  }, [activeQuestion, shortcutOptionCount, ownerDocument]);
+    ownerDocument.addEventListener("keydown", handler, true);
+    return () => ownerDocument.removeEventListener("keydown", handler, true);
+  }, [
+    activeQuestion,
+    activeHighlightedIndex,
+    canKeyboardNavigate,
+    canSkip,
+    customAnswerActive,
+    customAnswerEmpty,
+    onStepQuestion,
+    prompt.questions.length,
+    shortcutOptionCount,
+    showOtherOption,
+    totalSelectableOptions,
+    ownerDocument,
+  ]);
 
   if (!activeQuestion) {
     return null;
@@ -294,6 +450,28 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           ) : null}
         </ComposerBanner.Content>
         <ComposerBanner.Actions className="gap-0">
+          {canSkip ? (
+            <span
+              role="button"
+              tabIndex={0}
+              data-pending-user-input-skip=""
+              aria-label={gt`Skip question`}
+              className="me-1 inline-flex h-5 cursor-pointer items-center rounded px-1.5 text-2xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/40 focus-visible:outline-none"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                handleSkip();
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                event.stopPropagation();
+                handleSkip();
+              }}
+            >
+              {gt`Skip`}
+            </span>
+          ) : null}
           {prompt.questions.length > 1 ? (
             <ComposerBanner.Count>
               {questionIndex + 1}/{prompt.questions.length}
@@ -358,10 +536,15 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                     optimisticSingleSelect.optionValue === optionValue;
                   const isSelected =
                     isOptimisticallySelected || draftSelectedOptions?.[index] === true;
+                  const isHighlighted = activeHighlightedIndex === index;
                   const className = cn(
                     questionTextAlign,
                     "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
-                    isSelected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
+                    isSelected
+                      ? "text-foreground"
+                      : isHighlighted
+                        ? "bg-muted/35 text-primary"
+                        : "text-foreground/70 hover:bg-muted/30",
                     (disabled || isResponding) && "opacity-50 cursor-not-allowed",
                     !disabled && !isResponding && "cursor-pointer",
                   );
@@ -403,7 +586,11 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         type="button"
                         aria-pressed={isSelected}
                         disabled={disabled || isResponding}
+                        onMouseEnter={() =>
+                          setHighlighted({ questionId: activeQuestion.id, index })
+                        }
                         onClick={() => {
+                          setHighlighted({ questionId: activeQuestion.id, index });
                           handleOptionSelection(activeQuestion.id, optionValue);
                         }}
                         className={className}
@@ -422,7 +609,83 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                     </div>
                   );
                 })}
+                {showOtherOption ? (
+                  <div>
+                    <button
+                      type="button"
+                      data-pending-user-input-other=""
+                      aria-pressed={customAnswerActive}
+                      disabled={disabled || isResponding}
+                      onMouseEnter={() =>
+                        setHighlighted({
+                          questionId: activeQuestion.id,
+                          index: activeQuestion.options.length,
+                        })
+                      }
+                      onClick={() => {
+                        if (disabled || isResponding) return;
+                        setHighlighted({
+                          questionId: activeQuestion.id,
+                          index: activeQuestion.options.length,
+                        });
+                        setOtherSelectedQuestionId(activeQuestion.id);
+                        onFocusCustomAnswer?.();
+                      }}
+                      className={cn(
+                        questionTextAlign,
+                        "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
+                        customAnswerActive
+                          ? "text-foreground"
+                          : activeHighlightedIndex === activeQuestion.options.length
+                            ? "bg-muted/35 text-primary"
+                            : "text-foreground/70 hover:bg-muted/30",
+                        (disabled || isResponding) && "opacity-50 cursor-not-allowed",
+                        !disabled && !isResponding && "cursor-pointer",
+                      )}
+                    >
+                      <span className="pointer-events-none flex h-5 shrink-0 items-center">
+                        {activeQuestion.multiSelect ? (
+                          <CheckboxMark checked={customAnswerActive} />
+                        ) : (
+                          <OptionRadio checked={customAnswerActive} />
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                        <span className="text-sm font-medium">{gt`Other`}</span>
+                      </div>
+                      {activeQuestion.options.length < 9 && !embedded ? (
+                        <span className="flex h-5 min-w-7 shrink-0 items-center justify-end sm:min-w-6">
+                          <Kbd>{`${shortcutBadgePrefix}${activeQuestion.options.length + 1}`}</Kbd>
+                        </span>
+                      ) : null}
+                    </button>
+                  </div>
+                ) : null}
               </div>
+              {!embedded && canKeyboardNavigate ? (
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted-foreground select-none">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="font-mono text-foreground/80">↑↓</span>
+                    <span>{gt`select`}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="font-mono text-foreground/80">enter</span>
+                    <span>{gt`submit`}</span>
+                  </span>
+                  {prompt.questions.length > 1 && onStepQuestion !== undefined ? (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="font-mono text-foreground/80">tab</span>
+                      <span>{gt`next`}</span>
+                    </span>
+                  ) : null}
+                  {canSkip ? (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="font-mono text-foreground/80">esc</span>
+                      <span>{gt`dismiss`}</span>
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
             </ComposerBanner.Body>
           </ComposerBanner.Scroll>
         </ComposerBanner.ScrollGroup>

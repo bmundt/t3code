@@ -4,7 +4,10 @@ import {
   cleanTerminalCommandOutput,
   createShellCommandOutputCollector,
   detectShellKind,
+  extractShellCodeBlockCommands,
+  formatShellComposerInsertion,
   formatShellCommandAgentMessage,
+  nextTypedShellModeState,
   truncateShellCommandOutput,
 } from "./shellCommand.ts";
 
@@ -136,5 +139,89 @@ describe("formatShellCommandAgentMessage", () => {
         exited: true,
       }),
     ).toBe("Ran `!exit` (terminal exited before completing).");
+  });
+});
+
+describe("nextTypedShellModeState", () => {
+  it("arms when typing ! into an empty composer and stays armed across edits or pastes", () => {
+    expect(
+      nextTypedShellModeState({
+        wasArmed: false,
+        prevPrompt: "",
+        nextPrompt: "!",
+        isPaste: false,
+      }),
+    ).toBe(true);
+    expect(
+      nextTypedShellModeState({
+        wasArmed: true,
+        prevPrompt: "!",
+        nextPrompt: "!git status",
+        isPaste: true,
+      }),
+    ).toBe(true);
+  });
+
+  it("does not arm when pasting text starting with ! or prepending ! to existing text", () => {
+    expect(
+      nextTypedShellModeState({
+        wasArmed: false,
+        prevPrompt: "",
+        nextPrompt: "!ls",
+        isPaste: true,
+      }),
+    ).toBe(false);
+    expect(
+      nextTypedShellModeState({
+        wasArmed: false,
+        prevPrompt: "",
+        nextPrompt: "!",
+        isPaste: true,
+      }),
+    ).toBe(false);
+    expect(
+      nextTypedShellModeState({
+        wasArmed: false,
+        prevPrompt: "hello",
+        nextPrompt: "!hello",
+        isPaste: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("disarms when the leading ! is removed", () => {
+    expect(
+      nextTypedShellModeState({
+        wasArmed: true,
+        prevPrompt: "!ls",
+        nextPrompt: "ls",
+        isPaste: false,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("extractShellCodeBlockCommands", () => {
+  it("extracts runnable lines while skipping blanks and comments", () => {
+    expect(
+      extractShellCodeBlockCommands(
+        "# push and clean up\ngit push -u origin cli-ergonomics\n\ngit push origin --delete shell-command\n",
+      ),
+    ).toEqual(["git push -u origin cli-ergonomics", "git push origin --delete shell-command"]);
+  });
+
+  it("joins trailing backslash line continuations", () => {
+    expect(extractShellCodeBlockCommands('git commit \\\n  -m "hello"\nls\n')).toEqual([
+      'git commit -m "hello"',
+      "ls",
+    ]);
+  });
+});
+
+describe("formatShellComposerInsertion", () => {
+  it("prefixes a single leading ! without doubling", () => {
+    expect(formatShellComposerInsertion("git status")).toBe("!git status");
+    expect(formatShellComposerInsertion("!git status")).toBe("!git status");
+    expect(formatShellComposerInsertion("   ")).toBe("");
   });
 });

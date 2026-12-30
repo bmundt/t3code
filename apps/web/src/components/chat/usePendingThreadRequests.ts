@@ -752,6 +752,18 @@ export function usePendingThreadRequests(input: {
   const onPreviousActivePendingUserInputQuestionStable = useStableCallback(
     onPreviousActivePendingUserInputQuestion,
   );
+  const onStepActivePendingUserInputQuestion = (delta: 1 | -1) => {
+    if (!activePendingUserInput || activePendingUserInput.questions.length <= 1) return;
+    const { activePendingProgress } = readPendingUserInputDraft(draftScope);
+    if (!activePendingProgress) return;
+    const count = activePendingUserInput.questions.length;
+    setActivePendingUserInputQuestionIndex(
+      (activePendingProgress.questionIndex + delta + count) % count,
+    );
+  };
+  const onStepActivePendingUserInputQuestionStable = useStableCallback(
+    onStepActivePendingUserInputQuestion,
+  );
 
   return {
     pendingApprovals,
@@ -767,5 +779,6 @@ export function usePendingThreadRequests(input: {
     onAdvanceActivePendingUserInput,
     onAdvanceActivePendingUserInputStable,
     onPreviousActivePendingUserInputQuestion: onPreviousActivePendingUserInputQuestionStable,
+    onStepActivePendingUserInputQuestion: onStepActivePendingUserInputQuestionStable,
   };
 }

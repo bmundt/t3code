@@ -3,6 +3,53 @@ import { THREAD_SHELL_TERMINAL_ID } from "@t3tools/shared/terminalLabels";
 
 export { THREAD_SHELL_TERMINAL_ID };
 
+export function nextTypedShellModeState(input: {
+  readonly wasArmed: boolean;
+  readonly prevPrompt: string;
+  readonly nextPrompt: string;
+  readonly isPaste: boolean;
+  readonly fromHistory?: boolean;
+}): boolean {
+  if (!input.nextPrompt.trimStart().startsWith("!")) return false;
+  if (input.wasArmed) return true;
+  if (input.isPaste || input.fromHistory) return false;
+  return input.prevPrompt.trim().length === 0 && input.nextPrompt.trimStart() === "!";
+}
+
+/**
+ * Extracts individual runnable commands from a shell code block, skipping blank
+ * lines and `#` comment lines while joining trailing-backslash continuations.
+ */
+export function extractShellCodeBlockCommands(code: string): readonly string[] {
+  const lines = code.replace(/\r\n?/g, "\n").split("\n");
+  const commands: string[] = [];
+  let pending = "";
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (pending.length === 0) {
+      if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
+    }
+    if (trimmed.endsWith("\\")) {
+      const withoutSlash = trimmed.slice(0, -1).trimEnd();
+      pending = pending.length > 0 ? `${pending} ${withoutSlash}` : withoutSlash;
+      continue;
+    }
+    const combined = pending.length > 0 ? `${pending} ${trimmed}`.trim() : trimmed;
+    pending = "";
+    if (combined.length > 0) commands.push(combined);
+  }
+
+  if (pending.length > 0) commands.push(pending);
+  return commands;
+}
+
+/** Formats a shell command for insertion into the chat composer with a single leading `!`. */
+export function formatShellComposerInsertion(command: string): string {
+  const cleaned = command.trim().replace(/^!+/, "").trimStart();
+  return cleaned.length > 0 ? `!${cleaned}` : "";
+}
+
 export const MAX_SHELL_COMMAND_OUTPUT_CHARS = 32_000;
 const MAX_COLLECTOR_RAW_CHARS = 512_000;
 

@@ -127,7 +127,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
-  "/settings/custom-frontend": msg("Custom frontend"),
+  "/settings/custom-frontend": msg("CLI Ergonomics"),
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
   "/settings/archived": msg({
@@ -721,7 +721,17 @@ const SETTINGS_ROWS = [
     to: "/settings/custom-frontend",
     searchTerms: [
       msg(
-        "custom frontend copy cite ask in side chat context menu selection toolbar order buttons",
+        "cli ergonomics custom frontend copy cite ask in side chat context menu selection toolbar order buttons",
+      ),
+    ],
+  },
+  {
+    id: "shell-mode-require-typed-bang",
+    title: msg("Require typed ! for shell mode"),
+    to: "/settings/custom-frontend",
+    searchTerms: [
+      msg(
+        "cli ergonomics custom frontend shell mode bang exclamation paste opencode claude code terminal command",
       ),
     ],
   },
@@ -2062,8 +2072,8 @@ const SETTINGS_SUBSECTIONS = {
     ],
   },
   "custom-frontend": {
-    title: msg("Custom frontend"),
-    rows: ["selection-menu-order"],
+    title: msg("CLI Ergonomics"),
+    rows: ["selection-menu-order", "shell-mode-require-typed-bang"],
   },
   about: {
     title: msg("App"),

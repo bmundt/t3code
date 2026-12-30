@@ -291,6 +291,11 @@ import {
   ComposerQueuedAttachmentRow,
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
+import { nextTypedShellModeState } from "@t3tools/client-runtime/state/shell-command";
+import {
+  useShellModeRequireTypedBang,
+  useTypedShellModeStore,
+} from "~/hooks/useShellModePreference";
 import { ComposerTerminalToggleButton } from "./ComposerShellCommandBanner";
 import {
   CollapsedComposerStopAction,
@@ -665,6 +670,7 @@ export interface ChatComposerProps {
   onAdvanceActivePendingUserInput: () => void;
   onDismissActivePendingUserInput: (requestId: RuntimeRequestId) => void;
   onPreviousActivePendingUserInputQuestion: () => void;
+  onStepActivePendingUserInputQuestion?: (delta: 1 | -1) => void;
   onChangeActivePendingUserInputCustomAnswer: (
     questionId: string,
     value: string,
@@ -846,6 +852,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onAdvanceActivePendingUserInput,
     onDismissActivePendingUserInput,
     onPreviousActivePendingUserInputQuestion,
+    onStepActivePendingUserInputQuestion,
     onChangeActivePendingUserInputCustomAnswer,
     onProviderModelSelect,
     onOpenProviderSetup,
@@ -969,6 +976,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     routeThreadRef,
   ]);
   const attachmentTargetKey = composerTargetKey(attachmentDraftTarget);
+  const [requireTypedBangForShellMode] = useShellModeRequireTypedBang();
+  const typedShellModeArmed = useTypedShellModeStore(
+    (state) => state.armedByDraftKey[attachmentTargetKey] === true,
+  );
+  const lastComposerPasteAtRef = useRef(0);
   // Reject async imports after a draft switch.
   const attachmentTargetKeyRef = useRef(attachmentTargetKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed attachment target key to a ref so async imports reject after a draft switch
@@ -2151,6 +2163,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onTypingGuardDraftChange();
     if (textChanged) props.onPromptEdit();
     if (textChanged) pendingPromptHistoryRef.current = null;
+    const prevPrompt = promptRef.current;
+    if (textChanged) {
+      const isPaste = performance.now() - lastComposerPasteAtRef.current < 150;
+      const store = useTypedShellModeStore.getState();
+      store.setArmed(
+        attachmentTargetKey,
+        nextTypedShellModeState({
+          wasArmed: store.armedByDraftKey[attachmentTargetKey] === true,
+          prevPrompt,
+          nextPrompt,
+          isPaste,
+          fromHistory,
+        }),
+      );
+    }
     promptRef.current = nextPrompt;
     setPrompt(nextPrompt);
     if (promptHistoryPositionRef.current?.position.recalled !== nextPrompt) {
@@ -4405,6 +4432,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     event: React.ClipboardEvent<HTMLElement>,
     readClipboard: (plainTextOnly: boolean) => PastedComposerClipboard,
   ) => {
+    lastComposerPasteAtRef.current = performance.now();
     if (speechInput.freezesEditor) {
       event.preventDefault();
       return;
@@ -4729,6 +4757,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertTextAtEnd: insertComposerTextAtEndStable,
       pasteTextAtEnd: (clipboardData, options) => {
         if (!canInsertComposerText) return false;
+        lastComposerPasteAtRef.current = performance.now();
         const shortcutArmed = consumePasteAsTextShortcut(pasteAsTextShortcutUntilRef);
         const bypassAutoAttachment = options.bypassAutoAttachment || shortcutArmed;
         const routed = routeComposerPasteStable(
@@ -5115,7 +5144,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !activePendingProgress &&
     !isComposerApprovalState &&
     !isEditingQueuedMessage &&
-    prompt.trimStart().startsWith("!");
+    prompt.trimStart().startsWith("!") &&
+    (!requireTypedBangForShellMode || typedShellModeArmed);
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
   const alternateSendShortcutLabel = shortcutLabelForCommand(
     keybindings,
@@ -5228,6 +5258,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       answers={activePendingDraftAnswers}
                       questionIndex={activePendingQuestionIndex}
                       onToggleOption={onSelectActivePendingUserInputOption}
+                      onFocusCustomAnswer={focusComposer}
+                      onStepQuestion={onStepActivePendingUserInputQuestion}
+                      onSkipQuestion={(questionId) => {
+                        const skippedAnswer = "Skipped";
+                        flushSync(() => {
+                          onChangeActivePendingUserInputCustomAnswer(
+                            questionId,
+                            skippedAnswer,
+                            skippedAnswer.length,
+                            skippedAnswer.length,
+                            false,
+                          );
+                        });
+                        onAdvanceActivePendingUserInput();
+                      }}
                       onAdvance={onAdvanceActivePendingUserInput}
                       onDismiss={onDismissActivePendingUserInput}
                     />

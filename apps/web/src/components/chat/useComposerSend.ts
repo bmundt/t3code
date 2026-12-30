@@ -71,6 +71,10 @@ import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { recordPromptSent } from "../GitHubStarPrompt";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import {
+  readShellModeRequireTypedBang,
+  useTypedShellModeStore,
+} from "~/hooks/useShellModePreference";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -1068,11 +1072,16 @@ export function useComposerSend(input: ComposerSendInput) {
       writeToEditor("");
       return;
     }
+    const shellDraftKey = composerTargetKey(composerDraftTarget);
+    const wasTypedShellModeArmed =
+      useTypedShellModeStore.getState().armedByDraftKey[shellDraftKey] === true;
+    const shellModeAllowed = !readShellModeRequireTypedBang() || wasTypedShellModeArmed;
     const shellCommand =
       !preserveComposerDraft &&
       !directAnnotation &&
       pendingApprovals.length === 0 &&
-      composerHoldsOnlyText
+      composerHoldsOnlyText &&
+      shellModeAllowed
         ? parseShellCommand(trimmed)
         : null;
     if (shellCommand && onRunShellCommand) {
@@ -1087,6 +1096,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
       const wasFollowUpDraft = isFollowUpDraft(composerDraftTarget);
+      useTypedShellModeStore.getState().setArmed(shellDraftKey, false);
       clearComposerDraftContent(composerDraftTarget);
       if (wasFollowUpDraft) markFollowUpDraft(composerDraftTarget);
       writeToEditor("");
@@ -1104,6 +1114,9 @@ export function useComposerSend(input: ComposerSendInput) {
             useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
           )
         ) {
+          if (wasTypedShellModeArmed) {
+            useTypedShellModeStore.getState().setArmed(shellDraftKey, true);
+          }
           setComposerDraftPrompt(composerDraftTarget, promptAtSend);
           if (isCurrentRouteThread()) {
             writeToEditor(promptAtSend);
@@ -1698,6 +1711,7 @@ export function useComposerSend(input: ComposerSendInput) {
       markMessageSent = resolve;
     });
     if (!preserveComposerDraft) {
+      useTypedShellModeStore.getState().setArmed(shellDraftKey, false);
       clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent });
       writeToEditor("");
     }

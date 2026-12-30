@@ -27,8 +27,10 @@ import {
 import type { ComponentType } from "react";
 
 import { useAssistantSelectionActionOrder } from "~/hooks/useAssistantSelectionActionOrder";
+import { useShellModeRequireTypedBang } from "~/hooks/useShellModePreference";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
+import { Switch } from "../ui/switch";
 import {
   SettingResetButton,
   SettingsPageContainer,
@@ -42,9 +44,31 @@ export function CustomFrontendSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection {...subsection("custom-frontend")}>
+        <ShellModeRequireTypedBangRow />
         <SelectionMenuOrderRow />
       </SettingsSection>
     </SettingsPageContainer>
+  );
+}
+
+function ShellModeRequireTypedBangRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const [requireTypedBang, setRequireTypedBang] = useShellModeRequireTypedBang();
+
+  return (
+    <SettingsRow
+      {...searchableSetting("shell-mode-require-typed-bang")}
+      devicePreference
+      description={gt`Only enter shell mode when you type "!" into an empty composer, so pasting text that starts with "!" stays a normal message (OpenCode style).`}
+      control={
+        <Switch
+          checked={requireTypedBang}
+          onCheckedChange={(checked) => setRequireTypedBang(Boolean(checked))}
+          aria-label={gt`Require typed ! for shell mode`}
+        />
+      }
+    />
   );
 }
 
