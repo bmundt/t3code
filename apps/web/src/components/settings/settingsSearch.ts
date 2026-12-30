@@ -736,6 +736,16 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "composer-vim-mode",
+    title: msg("Vim mode for composer"),
+    to: "/settings/custom-frontend",
+    searchTerms: [
+      msg(
+        "cli ergonomics custom frontend vim modal normal insert navigation hjkl motion keybindings composer input",
+      ),
+    ],
+  },
+  {
     id: "voice-transcription-destination",
     title: msg("Transcribe with"),
     to: "/settings/voice",
@@ -2073,7 +2083,7 @@ const SETTINGS_SUBSECTIONS = {
   },
   "custom-frontend": {
     title: msg("CLI Ergonomics"),
-    rows: ["selection-menu-order", "shell-mode-require-typed-bang"],
+    rows: ["selection-menu-order", "shell-mode-require-typed-bang", "composer-vim-mode"],
   },
   about: {
     title: msg("App"),

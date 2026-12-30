@@ -27,6 +27,7 @@ import {
 import type { ComponentType } from "react";
 
 import { useAssistantSelectionActionOrder } from "~/hooks/useAssistantSelectionActionOrder";
+import { useComposerVimMode } from "~/hooks/useComposerVimMode";
 import { useShellModeRequireTypedBang } from "~/hooks/useShellModePreference";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -44,10 +45,32 @@ export function CustomFrontendSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection {...subsection("custom-frontend")}>
+        <ComposerVimModeRow />
         <ShellModeRequireTypedBangRow />
         <SelectionMenuOrderRow />
       </SettingsSection>
     </SettingsPageContainer>
+  );
+}
+
+function ComposerVimModeRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const [vimMode, setVimMode] = useComposerVimMode();
+
+  return (
+    <SettingsRow
+      {...searchableSetting("composer-vim-mode")}
+      devicePreference
+      description={gt`Use Vim Normal and Insert modes in the chat composer. Press Esc to enter Normal mode for home-row navigation (h/j/k/l, w/b/e, 0/^/$, gg/G, d/c/x/u), and i/a/I/A/o/O to return to Insert mode.`}
+      control={
+        <Switch
+          checked={vimMode}
+          onCheckedChange={(checked) => setVimMode(Boolean(checked))}
+          aria-label={gt`Vim mode for composer`}
+        />
+      }
+    />
   );
 }
 

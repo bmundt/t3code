@@ -126,6 +126,14 @@ import {
   type SkillMeta,
 } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import {
+  INITIAL_COMPOSER_VIM_PENDING,
+  stepComposerVimNormalKey,
+  stepComposerVimVisualKey,
+  type ComposerVimMode,
+  type ComposerVimPendingState,
+} from "@t3tools/client-runtime/state/composer-vim";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import {
   closedCodeBlockNode,
   convertCodeFenceOnEnter,
   exitCodeBlockOnClosingFence,
@@ -272,6 +280,9 @@ export interface ComposerPromptEditorProps {
     event: React.ClipboardEvent<HTMLElement>,
     readClipboard: (plainTextOnly: boolean) => PastedComposerClipboard,
   ) => void;
+  vimModeEnabled?: boolean | undefined;
+  vimMode?: ComposerVimMode | undefined;
+  onVimModeChange?: ((mode: ComposerVimMode) => void) | undefined;
   editorRef: React.RefObject<ComposerPromptEditorHandle | null>;
 }
 
@@ -1096,6 +1107,63 @@ const ComposerImeSelectAll = Extension.create({
 
 const ChipSelectionPluginKey = new PluginKey<DecorationSet>("composer-chip-range-selection");
 
+const VimCursorPluginKey = new PluginKey<"normal" | "visual" | null>("composer-vim-cursor");
+
+function vimCursorDecorations(state: EditorState, mode: "normal" | "visual" | null): DecorationSet {
+  if (mode === null) return DecorationSet.empty;
+  const { $head } = state.selection;
+  if (!$head.parent.isTextblock) return DecorationSet.empty;
+  const pos = $head.pos;
+  const cls =
+    mode === "visual" ? "composer-vim-cursor composer-vim-cursor-visual" : "composer-vim-cursor";
+  if (pos < $head.end() && $head.nodeAfter?.isText) {
+    return DecorationSet.create(state.doc, [Decoration.inline(pos, pos + 1, { class: cls })]);
+  }
+  const eolCls =
+    mode === "visual"
+      ? "composer-vim-cursor-eol composer-vim-cursor-visual"
+      : "composer-vim-cursor-eol";
+  return DecorationSet.create(state.doc, [
+    Decoration.widget(
+      pos,
+      () => {
+        const span = document.createElement("span");
+        span.className = eolCls;
+        span.setAttribute("aria-hidden", "true");
+        span.textContent = "\u00a0";
+        return span;
+      },
+      { side: 1, key: `vim-eol-${mode}` },
+    ),
+  ]);
+}
+
+const ComposerVimCursorExtension = Extension.create({
+  name: "composer-vim-cursor",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<"normal" | "visual" | null>({
+        key: VimCursorPluginKey,
+        state: {
+          init: () => null,
+          apply: (tr, prev) => {
+            const next = tr.getMeta(VimCursorPluginKey) as "normal" | "visual" | null | undefined;
+            return next !== undefined ? next : prev;
+          },
+        },
+        props: {
+          attributes: (state): Record<string, string> => {
+            const mode = VimCursorPluginKey.getState(state);
+            return mode ? { "data-vim-mode": mode } : {};
+          },
+          decorations: (state) =>
+            vimCursorDecorations(state, VimCursorPluginKey.getState(state) ?? null),
+        },
+      }),
+    ];
+  },
+});
+
 /** Highlights chips inside a text selection; their node views draw no native highlight. */
 const ComposerChipSelectionExtension = Extension.create({
   name: "composer-chip-range-selection",
@@ -1312,6 +1380,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
+    ComposerVimCursorExtension,
     ComposerImeSelectAll,
     ...(richText
       ? [
@@ -1433,6 +1502,9 @@ function ComposerPromptEditorTiptapInner(
     onCitationDraftSave,
     citationVoiceDraft,
     onPaste,
+    vimModeEnabled = false,
+    vimMode = "insert",
+    onVimModeChange,
     editorRef,
     restoreFocusRef,
   } = props;
@@ -1444,6 +1516,8 @@ function ComposerPromptEditorTiptapInner(
   const latestValueRef = useRef(value);
   // The editor config is built once, so its handlers reach the current callbacks through here.
   const lastKeydownRef = useRef({ code: "", shiftKey: false });
+  const vimPendingRef = useRef<ComposerVimPendingState>(INITIAL_COMPOSER_VIM_PENDING);
+  const vimVisualLinewiseRef = useRef(false);
   const readCallbacks = useStableCallback(() => ({
     onChange,
     onVisibleSelectionChange,
@@ -1452,6 +1526,9 @@ function ComposerPromptEditorTiptapInner(
     onPageScrollRelease,
     isPathQueryActive,
     importContextFragment,
+    vimModeEnabled,
+    vimMode,
+    onVimModeChange,
   }));
 
   const { environmentId } = use(ComposerContextActionsContext);
@@ -1816,7 +1893,146 @@ function ComposerPromptEditorTiptapInner(
               }
               if (view.someProp("handleKeyDown", (handler) => handler(view, event))) {
                 event.preventDefault();
+                return true;
               }
+              const callbacks = readCallbacks();
+              if (callbacks.vimModeEnabled) {
+                if (callbacks.vimMode === "visual") {
+                  vimPendingRef.current = INITIAL_COMPOSER_VIM_PENDING;
+                  vimVisualLinewiseRef.current = false;
+                  const headPos = view.state.selection.head;
+                  view.dispatch(
+                    view.state.tr.setSelection(TextSelection.create(view.state.doc, headPos)),
+                  );
+                  callbacks.onVimModeChange?.("normal");
+                  event.preventDefault();
+                  event.stopPropagation();
+                  return true;
+                }
+                if (callbacks.vimMode === "insert") {
+                  vimPendingRef.current = INITIAL_COMPOSER_VIM_PENDING;
+                  callbacks.onVimModeChange?.("normal");
+                  event.preventDefault();
+                  event.stopPropagation();
+                  return true;
+                }
+                const pending = vimPendingRef.current;
+                if (pending.count !== "" || pending.operator !== null || pending.prefix !== null) {
+                  vimPendingRef.current = INITIAL_COMPOSER_VIM_PENDING;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  return true;
+                }
+              }
+              return true;
+            }
+            const vimCallbacks = readCallbacks();
+            if (
+              vimCallbacks.vimModeEnabled &&
+              (vimCallbacks.vimMode === "normal" || vimCallbacks.vimMode === "visual") &&
+              !event.isComposing &&
+              event.keyCode !== 229 &&
+              !event.metaKey &&
+              !event.altKey &&
+              (!event.ctrlKey || event.key === "r" || event.key === "R") &&
+              event.key !== "Shift" &&
+              event.key !== "Control" &&
+              event.key !== "Alt" &&
+              event.key !== "Meta" &&
+              event.key !== "CapsLock" &&
+              event.key !== "Tab"
+            ) {
+              const map = serializeEditorDoc(view.state.doc);
+              const curHead = flatToMarkdown(map, pmToFlat(map, view.state.selection.head));
+              const curAnchor = flatToMarkdown(map, pmToFlat(map, view.state.selection.anchor));
+              const result =
+                vimCallbacks.vimMode === "visual"
+                  ? stepComposerVimVisualKey({
+                      text: map.value,
+                      anchor: curAnchor,
+                      head: curHead,
+                      linewise: vimVisualLinewiseRef.current,
+                      key: event.key,
+                      pending: vimPendingRef.current,
+                    })
+                  : stepComposerVimNormalKey({
+                      text: map.value,
+                      offset: curHead,
+                      key: event.key,
+                      ctrlKey: event.ctrlKey,
+                      pending: vimPendingRef.current,
+                    });
+              vimPendingRef.current = result.pending;
+              const { action } = result;
+              if (action.kind === "submit") {
+                if (vimCallbacks.onCommandKeyDown?.("Enter", event)) {
+                  vimCallbacks.onVimModeChange?.("insert");
+                  event.preventDefault();
+                  event.stopPropagation();
+                  return true;
+                }
+              } else if (action.kind === "select") {
+                vimVisualLinewiseRef.current = action.linewise;
+                const pmAnchor = flatToPm(map, markdownToFlat(map, action.anchor));
+                const pmHead = flatToPm(map, markdownToFlat(map, action.head));
+                view.dispatch(
+                  view.state.tr
+                    .setSelection(TextSelection.create(view.state.doc, pmAnchor, pmHead))
+                    .scrollIntoView(),
+                );
+                vimCallbacks.onVimModeChange?.(action.mode);
+              } else if (action.kind === "yank") {
+                vimVisualLinewiseRef.current = false;
+                const yanked = map.value.slice(action.from, action.to);
+                if (yanked.length > 0) {
+                  void writeTextToClipboard(yanked).catch(() => undefined);
+                }
+                const pmCursor = flatToPm(map, markdownToFlat(map, action.cursor));
+                view.dispatch(
+                  view.state.tr
+                    .setSelection(TextSelection.create(view.state.doc, pmCursor))
+                    .scrollIntoView(),
+                );
+                vimCallbacks.onVimModeChange?.(action.mode);
+              } else if (action.kind === "move") {
+                vimVisualLinewiseRef.current = false;
+                const pos = flatToPm(map, markdownToFlat(map, action.offset));
+                view.dispatch(
+                  view.state.tr
+                    .setSelection(TextSelection.create(view.state.doc, pos))
+                    .scrollIntoView(),
+                );
+                if (action.mode) vimCallbacks.onVimModeChange?.(action.mode);
+              } else if (action.kind === "delete") {
+                vimVisualLinewiseRef.current = false;
+                const pmFrom = flatToPm(map, markdownToFlat(map, action.from));
+                const pmTo = flatToPm(map, markdownToFlat(map, action.to));
+                const tr = view.state.tr.delete(pmFrom, pmTo);
+                tr.setSelection(
+                  TextSelection.create(tr.doc, Math.min(pmFrom, tr.doc.content.size)),
+                );
+                view.dispatch(tr.scrollIntoView());
+                if (action.mode) vimCallbacks.onVimModeChange?.(action.mode);
+              } else if (action.kind === "openLine") {
+                vimVisualLinewiseRef.current = false;
+                const pmAt = flatToPm(map, markdownToFlat(map, action.at));
+                let tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, pmAt));
+                tr = tr.split(pmAt);
+                if (!action.below) {
+                  tr = tr.setSelection(TextSelection.create(tr.doc, pmAt));
+                }
+                view.dispatch(tr.scrollIntoView());
+                vimCallbacks.onVimModeChange?.("insert");
+              } else if (action.kind === "mode") {
+                vimVisualLinewiseRef.current = false;
+                vimCallbacks.onVimModeChange?.(action.mode);
+              } else if (action.kind === "undo") {
+                editor?.commands.undo();
+              } else if (action.kind === "redo") {
+                editor?.commands.redo();
+              }
+              event.preventDefault();
+              event.stopPropagation();
               return true;
             }
             if (!isRichTextFormattingShortcut(event)) return false;
@@ -2229,6 +2445,15 @@ function ComposerPromptEditorTiptapInner(
     });
   };
   const onClipboardPasteCaptureStable = useStableCallback(onClipboardPasteCapture);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs Vim Normal/Visual block cursor decoration into ProseMirror plugin state
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const nextCursorMode: "normal" | "visual" | null =
+      vimModeEnabled && vimMode !== "insert" ? vimMode : null;
+    if (VimCursorPluginKey.getState(editor.state) === nextCursorMode) return;
+    editor.view.dispatch(editor.state.tr.setMeta(VimCursorPluginKey, nextCursorMode));
+  }, [editor, vimModeEnabled, vimMode]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pauses native caret blinking after 15s idle in the focused editor DOM
   useEffect(() => {

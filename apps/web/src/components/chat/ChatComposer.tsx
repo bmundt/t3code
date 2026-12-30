@@ -291,7 +291,9 @@ import {
   ComposerQueuedAttachmentRow,
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
+import type { ComposerVimMode } from "@t3tools/client-runtime/state/composer-vim";
 import { nextTypedShellModeState } from "@t3tools/client-runtime/state/shell-command";
+import { useComposerVimMode } from "~/hooks/useComposerVimMode";
 import {
   useShellModeRequireTypedBang,
   useTypedShellModeStore,
@@ -977,6 +979,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   ]);
   const attachmentTargetKey = composerTargetKey(attachmentDraftTarget);
   const [requireTypedBangForShellMode] = useShellModeRequireTypedBang();
+  const [vimModeEnabled] = useComposerVimMode();
+  const [vimMode, setVimMode] = useState<ComposerVimMode>("insert");
+  const activeVimMode: ComposerVimMode = vimModeEnabled ? vimMode : "insert";
   const typedShellModeArmed = useTypedShellModeStore(
     (state) => state.armedByDraftKey[attachmentTargetKey] === true,
   );
@@ -5532,6 +5537,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onCitationDraftSave={saveCitationDraftToPromptStable}
                     citationVoiceDraft={citationVoiceDraft}
                     onPaste={onComposerPasteStable}
+                    vimModeEnabled={vimModeEnabled}
+                    vimMode={activeVimMode}
+                    onVimModeChange={setVimMode}
                     placeholder={
                       isComposerApprovalState
                         ? activePendingApproval?.supportsFeedback
@@ -5647,10 +5655,37 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton || composerTerminalButton || isShellCommandDraft ? (
+                {composerAttachButton ||
+                composerTerminalButton ||
+                isShellCommandDraft ||
+                vimModeEnabled ? (
                   <div className="me-2 flex shrink-0 items-center gap-0.5">
                     {composerAttachButton}
                     {composerTerminalButton}
+                    {vimModeEnabled ? (
+                      <button
+                        type="button"
+                        data-composer-vim-badge={activeVimMode}
+                        onClick={() => {
+                          setVimMode((current) => (current === "insert" ? "normal" : "insert"));
+                          focusComposer();
+                        }}
+                        className={cn(
+                          "ms-1 inline-flex cursor-pointer items-center rounded-md px-1.5 py-0.5 font-mono text-2xs font-medium transition-colors",
+                          activeVimMode === "visual"
+                            ? "bg-warning-surface text-warning-foreground"
+                            : activeVimMode === "normal"
+                              ? "bg-primary/15 text-primary"
+                              : "bg-muted/70 text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {activeVimMode === "visual"
+                          ? gt`VISUAL`
+                          : activeVimMode === "normal"
+                            ? gt`NORMAL`
+                            : gt`INSERT`}
+                      </button>
+                    ) : null}
                     {isShellCommandDraft ? (
                       <span
                         data-composer-shell-badge="true"

@@ -2852,6 +2852,46 @@ code {
   word-spacing: 0.01px;
 }
 
+.composer-tiptap.ProseMirror[data-vim-mode="normal"],
+.composer-tiptap.ProseMirror[data-vim-mode="visual"] {
+  caret-color: transparent;
+}
+
+.composer-tiptap.ProseMirror-focused .composer-vim-cursor {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  border-radius: 1px;
+}
+
+.composer-tiptap.ProseMirror-focused .composer-vim-cursor-eol {
+  display: inline-block;
+  width: 0.55em;
+  background-color: var(--primary);
+  border-radius: 1px;
+  vertical-align: baseline;
+  pointer-events: none;
+  user-select: none;
+}
+
+.composer-tiptap.ProseMirror-focused .composer-vim-cursor-visual {
+  background-color: var(--warning-foreground);
+  color: var(--background);
+}
+
+.composer-tiptap.ProseMirror:not(.ProseMirror-focused) .composer-vim-cursor,
+.composer-tiptap.ProseMirror:not(.ProseMirror-focused) .composer-vim-cursor-eol {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 55%, transparent);
+  border-radius: 1px;
+}
+
+.composer-tiptap.ProseMirror:not(.ProseMirror-focused) .composer-vim-cursor-eol {
+  display: inline-block;
+  width: 0.55em;
+  vertical-align: baseline;
+  pointer-events: none;
+  user-select: none;
+}
+
 .composer-tiptap p {
   margin: 0;
 }

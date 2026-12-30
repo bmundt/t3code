@@ -231,6 +231,7 @@
     "./state/source-control": "./src/state/sourceControl.ts",
     "./state/terminal": "./src/state/terminal.ts",
     "./state/assistant-selection-actions": "./src/state/assistantSelectionActions.ts",
+    "./state/composer-vim": "./src/state/composerVim.ts",
     "./state/shell-command": "./src/state/shellCommand.ts",
     "./state/threads": "./src/state/threads.ts",
     "./state/thread-activity-announcement": "./src/state/threadActivityAnnouncement.ts",
