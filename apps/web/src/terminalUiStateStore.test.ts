@@ -137,6 +137,21 @@ describe("terminalUiStateStore actions", () => {
     },
   );
 
+  it("registers a terminal without opening the drawer when open is false", () => {
+    const store = useTerminalUiStateStore.getState();
+    store.ensureTerminal(THREAD_REF, "term-shell", { open: false, active: true });
+    expect(layout().terminalOpen).toBe(false);
+    expect(layout().terminalIds).toEqual(["term-shell"]);
+    expect(layout().activeTerminalId).toBe("term-shell");
+
+    // Preserves open state when the drawer is already open.
+    store.setTerminalOpen(THREAD_REF, true);
+    store.ensureTerminal(THREAD_REF, "term-2", { open: false, active: true });
+    expect(layout().terminalOpen).toBe(true);
+    expect(layout().terminalIds).toEqual(["term-shell", "term-2"]);
+    expect(layout().activeTerminalId).toBe("term-2");
+  });
+
   it("keeps the terminal drawers another browser tab saved or removed after this tab loaded", async () => {
     vi.stubGlobal("window", { localStorage: createMemoryStorage() });
     const openTab = async () => {

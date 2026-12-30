@@ -5454,6 +5454,7 @@
   "80aef62df7099103": "Prévisualiser une page HTML",
   "adc1435d48c7bf60": "Rendre une page HTML",
   "badd5d18a9ce67c5": "Envoyer un message",
+  "6b4232163a47c123": "Shell",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "ad2f325760285323": ["La couleur de « ", ["role"], " » doit être une couleur CSS littérale, comme oklch(0.62 0.2 280)."],
   "d5dfb268e502f3b3": "Les couleurs du thème doivent être des objets.",

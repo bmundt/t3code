@@ -2,10 +2,17 @@ import type { TerminalSummary } from "@t3tools/contracts/terminal";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
-import { getTerminalLabel as getServerTerminalLabel, terminalNumber } from "./terminalLabels.ts";
+import {
+  getTerminalLabel as getServerTerminalLabel,
+  terminalNumber,
+  THREAD_SHELL_TERMINAL_ID,
+} from "./terminalLabels.ts";
 
 /** @public */
 export function getTerminalLabel(terminalId: string, resolve: M = mSource): string {
+  if (terminalId === THREAD_SHELL_TERMINAL_ID) {
+    return resolve(msg("Shell"));
+  }
   const numericSuffix = terminalNumber(terminalId);
   return numericSuffix ? resolve(msg`Terminal ${{ number: numericSuffix }}`) : terminalId;
 }

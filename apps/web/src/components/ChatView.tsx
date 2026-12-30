@@ -44,6 +44,9 @@ import { useTimelineRewind } from "./chat/useTimelineRewind";
 import { useThreadLifecycle } from "./chat/useThreadLifecycle";
 import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
+import { useThreadShellCommand } from "./chat/useThreadShellCommand";
+import { shellCommandBannerItem } from "./chat/ComposerShellCommandBanner";
+import { THREAD_SHELL_TERMINAL_ID } from "@t3tools/client-runtime/state/shell-command";
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
@@ -87,6 +90,7 @@ import {
   AuthSourceControlWriteScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
+  AuthTerminalReadScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
@@ -644,6 +648,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const canReadTerminal = useEnvironmentScope(environmentId, AuthTerminalReadScope);
   const draftId = routeKind === "draft" ? props.draftId : null;
   const handleNewThread = useNewThreadHandler();
   const routeThreadRef = scopeThreadRef(environmentId, threadId);
@@ -2344,6 +2349,26 @@ export default function ChatView(props: ChatViewProps) {
     setTerminalUiLaunchContext,
     setThreadError,
   });
+  const { runningShellCommand, runShellCommand: runThreadShellCommand } =
+    useThreadShellCommand(activeThreadRef);
+  const runComposerShellCommand = async (command: string) => {
+    if (!activeThreadRef || !activeProject) {
+      return {
+        status: "error" as const,
+        error: new Error(gt`Choose a project first.`),
+      };
+    }
+    return runThreadShellCommand({
+      threadRef: activeThreadRef,
+      command,
+      projectWorkspaceRoot: activeProject.workspaceRoot,
+      worktreePath: activeThread?.worktreePath ?? null,
+      cwd: gitCwd,
+      platformOs: serverConfig?.environment.platform.os,
+      terminalLabel: activeTerminalLabelsById.get(THREAD_SHELL_TERMINAL_ID) ?? null,
+    });
+  };
+  const runComposerShellCommandStable = useStableCallback(runComposerShellCommand);
   const {
     saveProjectScript: saveProjectScriptStable,
     updateProjectScript: updateProjectScriptStable,
@@ -3302,6 +3327,20 @@ export default function ChatView(props: ChatViewProps) {
           ),
         ]
       : [];
+    const shellCommandItems =
+      runningShellCommand !== null && !embedded
+        ? [
+            shellCommandBannerItem(
+              {
+                command: runningShellCommand.command,
+                terminalOpen: Boolean(terminalUiState.terminalOpen),
+                onToggleTerminal: toggleTerminalVisibilityStable,
+                onCancel: runningShellCommand.cancel,
+              },
+              messages,
+            ),
+          ]
+        : [];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...codexCliItems,
@@ -3313,6 +3352,7 @@ export default function ChatView(props: ChatViewProps) {
         ...projectCloneItems,
         ...freshSessionItems,
         ...heldSendItems,
+        ...shellCommandItems,
         ...systemComposerBannerItems,
         ...handoffItems,
       ];
@@ -3327,6 +3367,7 @@ export default function ChatView(props: ChatViewProps) {
       ...projectCloneItems,
       ...freshSessionItems,
       ...heldSendItems,
+      ...shellCommandItems,
       ...systemComposerBannerItems,
       ...handoffItems,
       branchMismatchBannerItem(
@@ -3755,6 +3796,7 @@ export default function ChatView(props: ChatViewProps) {
     anchorNewTurn,
     acknowledgeActiveThreadWoke,
     onSideChat: sideChat.available ? sendSideChatStable : undefined,
+    onRunShellCommand: embedded ? undefined : runComposerShellCommandStable,
     sideChatDisabledReason,
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
@@ -4667,6 +4709,16 @@ export default function ChatView(props: ChatViewProps) {
                                 keybindings={keybindings}
                                 getShortcutContext={getShortcutContextStable}
                                 terminalOpen={Boolean(terminalUiState.terminalOpen)}
+                                terminalAvailable={
+                                  !embedded &&
+                                  activeProject !== null &&
+                                  (canReadTerminal || canOperateTerminal)
+                                }
+                                terminalShortcutLabel={toggleTerminalShortcutLabel ?? undefined}
+                                shellCommandRunning={runningShellCommand !== null}
+                                onToggleTerminal={
+                                  embedded ? undefined : toggleTerminalVisibilityStable
+                                }
                                 gitCwd={gitCwd}
                                 pullRequestProjectId={
                                   supportsPullRequests ? (activeProject?.id ?? null) : null

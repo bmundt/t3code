@@ -5813,6 +5813,7 @@
   "80aef62df7099103": "Wyświetl podgląd strony HTML",
   "adc1435d48c7bf60": "Wyrenderuj stronę HTML",
   "badd5d18a9ce67c5": "Wyślij wiadomość",
+  "6b4232163a47c123": "Shell",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "ad2f325760285323": ["Kolor dla \"", ["role"], "\" musi być dosłownym kolorem CSS, np. oklch(0.62 0.2 280)."],
   "d5dfb268e502f3b3": "Kolory motywu muszą być obiektami.",

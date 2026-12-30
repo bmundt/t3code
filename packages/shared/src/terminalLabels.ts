@@ -1,3 +1,5 @@
+export const THREAD_SHELL_TERMINAL_ID = "term-shell";
+
 export function terminalNumber(terminalId: string): string | undefined {
   return /^term(?:inal)?-(\d+)(?:-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})?$/i.exec(
     terminalId,
@@ -5,6 +7,9 @@ export function terminalNumber(terminalId: string): string | undefined {
 }
 
 export function getTerminalLabel(terminalId: string): string {
+  if (terminalId === THREAD_SHELL_TERMINAL_ID) {
+    return "Shell";
+  }
   const numericSuffix = terminalNumber(terminalId);
   if (numericSuffix) {
     return `Terminal ${numericSuffix}`;

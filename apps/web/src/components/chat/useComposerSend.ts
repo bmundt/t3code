@@ -5,6 +5,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isClearComposerCommand,
   isForkComposerCommand,
+  parseShellCommand,
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
@@ -185,6 +186,7 @@ import type { usePendingThreadRequests } from "./usePendingThreadRequests";
 import type { useQueuedRunEdit } from "./useQueuedRunEdit";
 import type { useTimelineFollow } from "./useTimelineFollow";
 import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
+import type { ThreadShellCommandResult } from "./useThreadShellCommand";
 import type { useWorktreeSetup } from "./useWorktreeSetup";
 
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
@@ -320,6 +322,8 @@ interface ComposerSendInput {
   readonly acknowledgeActiveThreadWoke: () => void;
   /** Resolves true once the side chat started and got the message. */
   readonly onSideChat?: ((message: SideChatMessage | undefined) => Promise<boolean>) | undefined;
+  /** Runs a `!command` in the thread's shared terminal and returns formatted output for the agent. */
+  readonly onRunShellCommand?: ((command: string) => Promise<ThreadShellCommandResult>) | undefined;
   /** Refuses `/side` with this reason and keeps the draft. */
   readonly sideChatDisabledReason: string | null;
   readonly handleNewThreadInActiveProject: () => void;
@@ -414,6 +418,7 @@ export function useComposerSend(input: ComposerSendInput) {
     anchorNewTurn,
     acknowledgeActiveThreadWoke,
     onSideChat,
+    onRunShellCommand,
     sideChatDisabledReason,
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
@@ -486,19 +491,23 @@ export function useComposerSend(input: ComposerSendInput) {
     detachedOverride?: {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
+      readonly preserveComposerDraft?: boolean;
     },
   ) => {
     e?.preventDefault();
+    const preserveComposerDraft = detachedOverride?.preserveComposerDraft === true;
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
     const fork =
+      !preserveComposerDraft &&
       !queuedRunEdit.isEditing &&
       !activePendingUserInput &&
       pendingApprovals.length === 0 &&
       isForkComposerCommand(promptAtSend);
     if (
+      !preserveComposerDraft &&
       (fork ||
         (usageLimitsOffered && usageLimitsKey !== null && isUsageLimitsCommand(promptAtSend))) &&
       !directAnnotation &&
@@ -538,7 +547,7 @@ export function useComposerSend(input: ComposerSendInput) {
       : composerRef.current?.getSendContext();
     // `/side` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
-      sendCtx && !directAnnotation && !queuedRunEdit.isEditing
+      sendCtx && !directAnnotation && !queuedRunEdit.isEditing && !preserveComposerDraft
         ? parseSideChatCommand(promptAtSend)
         : null;
     const answeringQuestion =
@@ -922,8 +931,9 @@ export function useComposerSend(input: ComposerSendInput) {
           previewAnnotationContextReference(directAnnotation.annotation),
         ])
       : promptAtSend;
-    const replyTo =
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
+    const replyTo = preserveComposerDraft
+      ? null
+      : (useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null);
     const promptForSend = withReplyReference(draftPrompt, replyTo);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing) {
@@ -1047,10 +1057,77 @@ export function useComposerSend(input: ComposerSendInput) {
       composerThreadContexts.length === 0 &&
       composerEnvironmentContexts.length === 0 &&
       replyTo === null;
-    if (freshSessionAvailable && composerHoldsOnlyText && isClearComposerCommand(trimmed)) {
+    if (
+      !preserveComposerDraft &&
+      freshSessionAvailable &&
+      composerHoldsOnlyText &&
+      isClearComposerCommand(trimmed)
+    ) {
       armFreshSession(routeThreadKey);
       clearComposerDraftContent(composerDraftTarget);
       writeToEditor("");
+      return;
+    }
+    const shellCommand =
+      !preserveComposerDraft &&
+      !directAnnotation &&
+      pendingApprovals.length === 0 &&
+      composerHoldsOnlyText
+        ? parseShellCommand(trimmed)
+        : null;
+    if (shellCommand && onRunShellCommand) {
+      if (!activeProject) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: m(msg("Choose a project first")),
+            description: m(msg("This draft no longer points to an available project.")),
+          }),
+        );
+        return;
+      }
+      const wasFollowUpDraft = isFollowUpDraft(composerDraftTarget);
+      clearComposerDraftContent(composerDraftTarget);
+      if (wasFollowUpDraft) markFollowUpDraft(composerDraftTarget);
+      writeToEditor("");
+      const shellResult = await onRunShellCommand(shellCommand.command);
+      if (shellResult.status === "cancelled") {
+        return;
+      }
+      if (shellResult.status === "error") {
+        setThreadError(
+          activeThread.id,
+          thrownErrorMessage(shellResult.error, m) ?? m(msg("Failed to run shell command.")),
+        );
+        if (
+          !composerDraftHasUserContent(
+            useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+          )
+        ) {
+          setComposerDraftPrompt(composerDraftTarget, promptAtSend);
+          if (isCurrentRouteThread()) {
+            writeToEditor(promptAtSend);
+          }
+        }
+        return;
+      }
+      const shellSendContext = {
+        ...sendCtx,
+        images: [],
+        files: [],
+        terminalContexts: [],
+        previewAnnotations: [],
+        reviewComments: [],
+        threadContexts: [],
+        environmentContexts: [],
+        shownPendingApprovalIds: [],
+        answeringPendingUserInput: false,
+      };
+      await onSend(undefined, dispatchMode, submissionIntent, undefined, {
+        prompt: shellResult.messageText,
+        sendContext: shellSendContext,
+        preserveComposerDraft: true,
+      });
       return;
     }
     // Read once: an arm made while this send is in flight belongs to the next message.
@@ -1283,6 +1360,7 @@ export function useComposerSend(input: ComposerSendInput) {
       .getState()
       .getComposerDraft(composerDraftTarget);
     const draftChangedDuringPreparation = () => {
+      if (preserveComposerDraft) return false;
       if (isCurrentRouteThread() && composerRef.current?.hasPendingAttachments() === true)
         return true;
       const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
@@ -1619,8 +1697,10 @@ export function useComposerSend(input: ComposerSendInput) {
     const messageSent = new Promise<void>((resolve) => {
       markMessageSent = resolve;
     });
-    clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent });
-    writeToEditor("");
+    if (!preserveComposerDraft) {
+      clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent });
+      writeToEditor("");
+    }
 
     const title = deriveComposerSendTitle(sendSnapshot, m);
     const threadCreateModelSelection = createModelSelection(

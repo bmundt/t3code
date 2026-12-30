@@ -268,3 +268,14 @@ export function parseSideChatCommand(text: string): { prompt: string } | null {
   const match = /^\/(?:side|btw(?:[^\S\n]+\/btw)*)(?=\s|$)[^\S\n]*([\s\S]*)$/i.exec(text.trim());
   return match ? { prompt: trimMessageText(match[1] ?? "") } : null;
 }
+
+/**
+ * `!<command>` runs a shell command in the thread's shared terminal and sends its
+ * output to the agent. Bare `!` with no command is not treated as a shell command.
+ */
+export function parseShellCommand(text: string): { command: string } | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("!")) return null;
+  const command = trimMessageText(trimmed.slice(1));
+  return command.length > 0 ? { command } : null;
+}

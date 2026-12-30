@@ -734,6 +734,9 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
               let nextState = state;
               if (!state.terminalIds.includes(terminalId)) {
                 nextState = newThreadTerminal(nextState, terminalId);
+                if (options?.open === false) {
+                  nextState = { ...nextState, terminalOpen: state.terminalOpen };
+                }
               }
               if (options?.active === false) {
                 nextState = {

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   detectComposerTrigger,
+  parseShellCommand,
   parseSideChatCommand,
   serializeComposerFileLink,
 } from "./composerTrigger.ts";
@@ -316,5 +317,20 @@ describe("parseSideChatCommand", () => {
     expect(parseSideChatCommand("/btw \n\n  retries: 3\n  timeout: 30")).toEqual({
       prompt: "  retries: 3\n  timeout: 30",
     });
+  });
+});
+
+describe("parseShellCommand", () => {
+  it("parses shell commands prefixed with !", () => {
+    expect(parseShellCommand("!ls -la")).toEqual({ command: "ls -la" });
+    expect(parseShellCommand("  ! git status  ")).toEqual({ command: "git status" });
+    expect(parseShellCommand("!echo a\necho b")).toEqual({ command: "echo a\necho b" });
+  });
+
+  it("ignores bare ! or non-prefixed messages", () => {
+    expect(parseShellCommand("!")).toBeNull();
+    expect(parseShellCommand("  !   \n ")).toBeNull();
+    expect(parseShellCommand("hello !world")).toBeNull();
+    expect(parseShellCommand("")).toBeNull();
   });
 });

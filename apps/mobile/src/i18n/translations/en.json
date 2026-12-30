@@ -4946,6 +4946,7 @@
   "80aef62df7099103": "Preview an HTML page",
   "adc1435d48c7bf60": "Render an HTML page",
   "badd5d18a9ce67c5": "Send a message",
+  "6b4232163a47c123": "Shell",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "ad2f325760285323": ["The color for \"", ["role"], "\" must be a literal CSS color such as oklch(0.62 0.2 280)."],
   "d5dfb268e502f3b3": "Theme colors must be objects.",

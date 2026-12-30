@@ -5392,6 +5392,7 @@
   "80aef62df7099103": "Pré-visualizar uma página HTML",
   "adc1435d48c7bf60": "Renderizar uma página HTML",
   "badd5d18a9ce67c5": "Enviar uma mensagem",
+  "6b4232163a47c123": "Shell",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "ad2f325760285323": ["A cor de \"", ["role"], "\" precisa ser uma cor CSS literal, como oklch(0.62 0.2 280)."],
   "d5dfb268e502f3b3": "As cores do tema precisam ser objetos.",

@@ -5568,6 +5568,7 @@
   "80aef62df7099103": "Vorschau einer HTML-Seite anzeigen",
   "adc1435d48c7bf60": "HTML-Seite rendern",
   "badd5d18a9ce67c5": "Nachricht senden",
+  "6b4232163a47c123": "Shell",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "ad2f325760285323": ["Die Farbe für „", ["role"], "“ muss eine literale CSS-Farbe sein, etwa oklch(0.62 0.2 280)."],
   "d5dfb268e502f3b3": "Design-Farben müssen Objekte sein.",

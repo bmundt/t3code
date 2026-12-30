@@ -291,6 +291,7 @@ import {
   ComposerQueuedAttachmentRow,
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
+import { ComposerTerminalToggleButton } from "./ComposerShellCommandBanner";
 import {
   CollapsedComposerStopAction,
   ComposerPrimaryActions,
@@ -602,6 +603,10 @@ export interface ChatComposerProps {
   keybindings: ResolvedKeybindingsConfig;
   getShortcutContext: (eventTarget: EventTarget | null) => ShortcutMatchContext;
   terminalOpen: boolean;
+  terminalAvailable?: boolean | undefined;
+  terminalShortcutLabel?: string | undefined;
+  shellCommandRunning?: boolean | undefined;
+  onToggleTerminal?: (() => void) | undefined;
   gitCwd: string | null;
   pullRequestProjectId: ProjectId | null;
   pullRequestRepository: string | null;
@@ -813,6 +818,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     keybindings,
     getShortcutContext,
     terminalOpen,
+    terminalAvailable = false,
+    terminalShortcutLabel,
+    shellCommandRunning = false,
+    onToggleTerminal,
     gitCwd,
     pullRequestProjectId,
     pullRequestRepository,
@@ -5090,6 +5099,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
       />
     ) : null;
+  const composerTerminalButton =
+    !embedded && onToggleTerminal !== undefined && !speechInput.freezesEditor ? (
+      <ComposerTerminalToggleButton
+        terminalOpen={terminalOpen}
+        terminalAvailable={terminalAvailable}
+        terminalShortcutLabel={terminalShortcutLabel}
+        shellCommandRunning={shellCommandRunning}
+        onToggleTerminal={onToggleTerminal}
+      />
+    ) : null;
+  const isShellCommandDraft =
+    !embedded &&
+    onToggleTerminal !== undefined &&
+    !activePendingProgress &&
+    !isComposerApprovalState &&
+    !isEditingQueuedMessage &&
+    prompt.trimStart().startsWith("!");
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
   const alternateSendShortcutLabel = shortcutLabelForCommand(
     keybindings,
@@ -5235,10 +5261,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             ref={composerSurfaceRef}
             data-chat-composer-surface="true"
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
+            data-chat-composer-shell-mode={isShellCommandDraft ? "true" : undefined}
             className={cn(
               "rounded-2xl transition-[background-color] duration-200",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
               isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
+              isShellCommandDraft ? "ring-1 ring-inset ring-warning/45" : null,
               projectSelectionRequired ? "opacity-75" : null,
               composerProviderState.composerSurfaceClassName,
             )}
@@ -5574,7 +5602,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+                {composerAttachButton || composerTerminalButton || isShellCommandDraft ? (
+                  <div className="me-2 flex shrink-0 items-center gap-0.5">
+                    {composerAttachButton}
+                    {composerTerminalButton}
+                    {isShellCommandDraft ? (
+                      <span
+                        data-composer-shell-badge="true"
+                        className="ms-1 inline-flex items-center rounded-md bg-warning-surface px-1.5 py-0.5 font-mono text-2xs font-medium text-warning-foreground"
+                      >
+                        <T>Shell</T>
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
                 {keys.length > 0 ? (
                   <Button
                     type="button"
