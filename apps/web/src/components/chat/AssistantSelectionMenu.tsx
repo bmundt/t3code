@@ -18,6 +18,7 @@ export function AssistantSelectionMenu({
   tooLong,
   actionOrder = DEFAULT_ASSISTANT_SELECTION_ACTION_ORDER,
   onCopy,
+  autoCopied = false,
   copied = false,
   exiting = false,
   onCite,
@@ -29,6 +30,7 @@ export function AssistantSelectionMenu({
   tooLong: boolean;
   actionOrder?: readonly AssistantSelectionActionId[];
   onCopy?: (() => void) | undefined;
+  autoCopied?: boolean;
   copied?: boolean;
   exiting?: boolean;
   onCite: MouseEventHandler<HTMLButtonElement> | undefined;
@@ -77,6 +79,19 @@ export function AssistantSelectionMenu({
           </Button>
         ) : null;
       case "copy":
+        if (autoCopied) {
+          return (
+            <span
+              key="copy"
+              data-assistant-copy-action="auto-copied"
+              aria-live="polite"
+              className="inline-flex h-7 items-center gap-1.5 px-2 text-xs font-medium text-muted-foreground select-none"
+            >
+              <CheckIcon aria-hidden="true" className="size-3.5 text-primary" />
+              {gt`Copied`}
+            </span>
+          );
+        }
         return onCopy ? (
           <Button
             key="copy"

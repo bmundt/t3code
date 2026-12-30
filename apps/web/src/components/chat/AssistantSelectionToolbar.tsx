@@ -16,7 +16,10 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { useAssistantSelectionActionOrder } from "~/hooks/useAssistantSelectionActionOrder";
+import {
+  useAssistantCopyOnSelect,
+  useAssistantSelectionActionOrder,
+} from "~/hooks/useAssistantSelectionActionOrder";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import {
@@ -81,6 +84,19 @@ export function AssistantSelectionToolbar({
   } | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<"idle" | "copied" | "exiting">("idle");
   const [actionOrder] = useAssistantSelectionActionOrder();
+  const [copyOnSelect] = useAssistantCopyOnSelect();
+  const maybeAutoCopySelection = useEffectEvent(
+    (nativeSelection: Selection | null, fallbackText: string) => {
+      if (!copyOnSelect) return;
+      const payload =
+        nativeSelection && !nativeSelection.isCollapsed
+          ? chatMarkdownClipboardPayload(nativeSelection)
+          : null;
+      const text = payload?.text ?? fallbackText;
+      const extraFlavors = payload?.html ? { "text/html": payload.html } : undefined;
+      void writeTextToClipboard(text, undefined, extraFlavors).catch(() => undefined);
+    },
+  );
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
@@ -212,6 +228,7 @@ export function AssistantSelectionToolbar({
       clearTimeoutRef(view, fadeTimerRef);
       clearTimeoutRef(view, dismissTimerRef);
       setCopyFeedback("idle");
+      maybeAutoCopySelection(nativeSelection, captured.selector.text);
       setSelection({
         sourceAnchor: { source: captured.source, range: captured.range, viewport },
         citation: {
@@ -309,7 +326,8 @@ export function AssistantSelectionToolbar({
       citeButtonRef={citeButtonRef}
       tooLong={tooLong}
       actionOrder={actionOrder}
-      onCopy={copy}
+      onCopy={copyOnSelect ? undefined : copy}
+      autoCopied={copyOnSelect}
       copied={copyFeedback !== "idle"}
       exiting={copyFeedback === "exiting"}
       onCite={onCite && cite}

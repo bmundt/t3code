@@ -9,7 +9,17 @@ import { useLocalStorage } from "./useLocalStorage";
 export const ASSISTANT_SELECTION_ACTION_ORDER_STORAGE_KEY =
   "t3code:custom-frontend:assistant-selection-action-order";
 
+export const ASSISTANT_COPY_ON_SELECT_STORAGE_KEY =
+  "t3code:custom-frontend:assistant-copy-on-select";
+
 const AssistantSelectionActionOrderSchema = Schema.Array(Schema.String);
+
+export function useAssistantCopyOnSelect(): [
+  boolean,
+  (value: boolean | ((current: boolean) => boolean)) => void,
+] {
+  return useLocalStorage(ASSISTANT_COPY_ON_SELECT_STORAGE_KEY, false, Schema.Boolean);
+}
 
 export function useAssistantSelectionActionOrder(): [
   readonly AssistantSelectionActionId[],

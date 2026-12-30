@@ -26,7 +26,10 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 
-import { useAssistantSelectionActionOrder } from "~/hooks/useAssistantSelectionActionOrder";
+import {
+  useAssistantCopyOnSelect,
+  useAssistantSelectionActionOrder,
+} from "~/hooks/useAssistantSelectionActionOrder";
 import { useComposerVimMode } from "~/hooks/useComposerVimMode";
 import { useShellModeRequireTypedBang } from "~/hooks/useShellModePreference";
 import { cn } from "~/lib/utils";
@@ -47,6 +50,7 @@ export function CustomFrontendSettingsPanel() {
       <SettingsSection {...subsection("custom-frontend")}>
         <ComposerVimModeRow />
         <ShellModeRequireTypedBangRow />
+        <AssistantCopyOnSelectRow />
         <SelectionMenuOrderRow />
       </SettingsSection>
     </SettingsPageContainer>
@@ -68,6 +72,27 @@ function ComposerVimModeRow() {
           checked={vimMode}
           onCheckedChange={(checked) => setVimMode(Boolean(checked))}
           aria-label={gt`Vim mode for composer`}
+        />
+      }
+    />
+  );
+}
+
+function AssistantCopyOnSelectRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const [copyOnSelect, setCopyOnSelect] = useAssistantCopyOnSelect();
+
+  return (
+    <SettingsRow
+      {...searchableSetting("assistant-copy-on-select")}
+      devicePreference
+      description={gt`Automatically copy selected text in assistant responses to your clipboard instead of showing a Copy button.`}
+      control={
+        <Switch
+          checked={copyOnSelect}
+          onCheckedChange={(checked) => setCopyOnSelect(Boolean(checked))}
+          aria-label={gt`Copy on select`}
         />
       }
     />

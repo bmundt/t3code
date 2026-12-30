@@ -726,6 +726,16 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "assistant-copy-on-select",
+    title: msg("Copy on select"),
+    to: "/settings/custom-frontend",
+    searchTerms: [
+      msg(
+        "cli ergonomics custom frontend auto copy selection clipboard terminal highlight assistant",
+      ),
+    ],
+  },
+  {
     id: "shell-mode-require-typed-bang",
     title: msg("Require typed ! for shell mode"),
     to: "/settings/custom-frontend",
@@ -2083,7 +2093,12 @@ const SETTINGS_SUBSECTIONS = {
   },
   "custom-frontend": {
     title: msg("CLI Ergonomics"),
-    rows: ["selection-menu-order", "shell-mode-require-typed-bang", "composer-vim-mode"],
+    rows: [
+      "selection-menu-order",
+      "assistant-copy-on-select",
+      "shell-mode-require-typed-bang",
+      "composer-vim-mode",
+    ],
   },
   about: {
     title: msg("App"),
